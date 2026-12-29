@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<title>SALBA · Eski panel · Tekliflerimi indir</title>
+<title>SALBA · Teklif paneli taşındı</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <style>
@@ -15,22 +15,20 @@ p{font-size:15px;line-height:1.5;margin:0 0 14px}
 button,a.b{display:block;width:100%;text-align:center;border-radius:8px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;text-decoration:none;margin-top:12px}
 button{background:#0a4d8c;color:#fff;border:0}
 button:disabled{opacity:.45;cursor:default}
-form{display:none;margin:0 0 6px}
-input{width:100%;border:1px solid #b8c4d4;border-radius:8px;padding:11px;font-size:15px;margin-top:8px}
 a.b{border:1px solid #0a4d8c;color:#0a4d8c}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="box">
   <h1>Teklif paneli taşındı</h1>
-  <p>Bu bilgisayarda kayıtlı eski tekliflerinizi buradan indirip yeni panelde <b>Yedek &gt; İçe Aktar</b> ile yükleyin.</p>
-  <p id="say">Kayıtlara bakılıyor…</p>
-  <p id="fb"></p>
-  <form id="fbForm"><input id="fbEmail" type="email" aria-label="Firebase e-postası" placeholder="Firebase e-postası" autocomplete="username"><input id="fbPass" type="password" aria-label="Firebase şifresi" placeholder="Firebase şifresi" autocomplete="current-password"><button>Firebase'e bağlan</button></form>
-  <button id="btnExport" disabled>Dışa Aktar (tekliflerimi indir)</button>
+  <p id="say">Bu tarayıcıdaki eski kopyaya bakılıyor…</p>
+  <button id="btnExport" hidden>Dışa Aktar (tekliflerimi indir)</button>
   <a class="b" href="https://yonetim.salba.workers.dev/">Yeni paneli aç</a>
 </div>
 <script>
+// Yeni panele alınmış tekliflerin özetleri (numara + kayıt zamanı). Listede olmayan tek teklif bile varsa hiçbir şey silinmez.
+const ALINAN=new Set(['0b888eede45b964f8136','1307534351d6b74afb88','18dc9f3cf87e4585b342','205a93c6b0a0f27793c4','20821d0bad4d5cb36b22','26ad755dadad60e14cd6','2f97d4a26c6aeacfbd2a','2fdfb25410ab5bd7498e','39db08efbc4beaf818d6','47d7b0d0f04f03373869','48075750a198a06fa35d','4fd83cb5268db4d648ba','55aa750aa855fc7f931e','62714b5f9b6ee84138d6','81b2455f9a03063b8007','824f5ded377e54af9fde','8e70edfa780027e57786','9877390a2177100eb3e1','a6654f76a44afcb67aca','aa5f70329dd3213b5b47','acd1f4c473fb16e83ff4','ad34bcf37217de4450cd','b726ba2c60d2f9ba5475','bbd1da0b10cfa10f4b16','bc8a29305c359b806a06','d3ae50b412072e030c4a','dfd5d4dbe0a1ec178f96','e0ad68fb57f3cb129f64','e9bca60086c0ed08165f','ebfd951bb2c3fefd2478','f45e6a96792cf32e77a0','f5a7603ff0f408848bd2','f914e7a94909eb8dfb50']);
 const $=s=>document.querySelector(s);
 const ac=()=>new Promise((ok,ret)=>{
   // Kayıt yoksa boş veritabanı oluşturma; varsa hiçbir şeyi değiştirme
@@ -42,71 +40,25 @@ const hepsi=(db,ad)=>new Promise((ok,ret)=>{
   if(!db.objectStoreNames.contains(ad)) return ok([]);
   const r=db.transaction(ad).objectStore(ad).getAll(); r.onsuccess=()=>ok(r.result); r.onerror=()=>ret(r.error);
 });
+const ozet=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,20);
+const sil=ad=>new Promise(ok=>{ const r=indexedDB.deleteDatabase(ad); r.onsuccess=()=>ok(true); r.onerror=()=>ok(false); r.onblocked=()=>{ $('#say').textContent='Eski panel başka bir sekmede açık. O sekmeyi kapatın, eski kopya kendiliğinden silinecek.'; }; });
 let db=null;
-/* Bu cihazda eski Firebase bağlantısı kayıtlıysa oradaki kayıtları da okur (yalnız okur, Firebase'e ve bu tarayıcıya yazmaz) */
-const bulut={customers:[],quotes:[],prodimg:[],templates:[]};
-const js=u=>new Promise((ok,ret)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>ret(new Error('internet bağlantısı yok'));document.head.appendChild(s);});
-async function bulutOku(){
-  const fs=firebase.firestore(), y={};
-  for(const ad in bulut){ const s=await fs.collection(ad).get(); y[ad]=s.docs.map(d=>({...d.data(),guid:d.id})); }
-  Object.assign(bulut,y);
-}
-async function bulutBasla(ayar){
-  let cfg=null; const m=String(ayar.fbConfig||'').match(/\{[\s\S]*\}/);
-  try{ cfg=m&&Function('return ('+m[0]+')')(); }catch(e){}
-  if(!cfg||!cfg.apiKey) return;
-  $('#fb').textContent="Firebase'deki yedeğe bakılıyor…";
-  for(const x of ['app','auth','firestore']) await js('https://www.gstatic.com/firebasejs/10.14.1/firebase-'+x+'-compat.js');
-  firebase.initializeApp(cfg);
-  const u=await new Promise(ok=>{const k=firebase.auth().onAuthStateChanged(u=>{k();ok(u);});});
-  $('#fbEmail').value=ayar.fbEmail||'';
-  if(u){ await bulutOku(); return bulutSay(); }
-  $('#fb').textContent="Firebase'deki teklifler de dosyaya girsin isterseniz bağlanın.";
-  $('#fbForm').style.display='block';
-}
-const bulutSay=async()=>{ const d=await topla(); $('#fbForm').style.display='none'; $('#fb').textContent="Firebase'de "+bulut.quotes.length+' teklif bulundu. İkisi birlikte '+d.quotes.length+' teklif inecek.'; if(d.quotes.length||d.customers.length) $('#btnExport').disabled=false; };
-$('#fbForm').addEventListener('submit',async e=>{ e.preventDefault();
-  try{ $('#fb').textContent='Bağlanılıyor…'; await firebase.auth().signInWithEmailAndPassword($('#fbEmail').value.trim(),$('#fbPass').value); $('#fbPass').value=''; await bulutOku(); await bulutSay(); }
-  catch(x){ $('#fb').textContent='Firebase bağlantısı olmadı: '+(x.code||x.message)+'. Bu bilgisayardaki teklifleri yine de indirebilirsiniz.'; }
-});
-async function topla(){
-  const data={version:1,exportDate:new Date().toISOString()};
-  for(const ad of ['customers','quotes','settings','prodimg','templates']) data[ad]=await hepsi(db,ad);
-  const ayni=(a,b)=>String(a||'').trim().toLocaleLowerCase('tr')===String(b||'').trim().toLocaleLowerCase('tr');
-  for(const ad in bulut){
-    const L=data[ad]; let id=L.reduce((m,x)=>Math.max(m,+x.id||0),0);
-    for(const r of bulut[ad]){
-      const i=L.findIndex(x=>x.guid===r.guid);
-      if(i>=0&&(r.ts||0)<=(L[i].ts||0)) continue;
-      const y={...r,id:i>=0?L[i].id:++id};
-      if(ad==='quotes'&&y.customer){ // müşteri numarası cihaza özeldir: ada göre bağla
-        const c=data.customers.find(c=>ayni(c.name,y.customer.name)&&ayni(c.company,y.customer.company));
-        y.customer={...y.customer,id:c?c.id:null};
-      }
-      if(i>=0) L[i]=y; else L.push(y);
-    }
-  }
-  return data;
-}
 (async()=>{
   try{
     db=await ac();
-    const q=db?(await hepsi(db,'quotes')).length:0, m=db?(await hepsi(db,'customers')).length:0;
-    if(!q&&!m){ $('#say').textContent='Bu tarayıcıda kayıtlı teklif yok. Diğer bilgisayarınızda ya da daha önce kullandığınız tarayıcıda açın.'; }
-    else $('#say').textContent='Bu bilgisayarda '+q+' teklif, '+m+' müşteri kayıtlı.';
-    if(q||m) $('#btnExport').disabled=false;
-  }catch(e){ $('#say').textContent='Kayıtlar okunamadı: '+(e&&e.message||e); return; }
-  try{ const a=db&&(await hepsi(db,'settings')).find(x=>x.key==='app'); if(a&&a.value) await bulutBasla(a.value); }
-  catch(e){ $('#fb').textContent="Firebase'e ulaşılamadı: "+(e&&(e.code||e.message)||e)+'. Bu bilgisayardaki teklifleri yine de indirebilirsiniz.'; }
+    if(!db){ $('#say').textContent='Teklifleriniz artık yeni panelde. Bu tarayıcıda eski kopya yok.'; return; }
+    let kalan=0; for(const q of await hepsi(db,'quotes')) if(!ALINAN.has(await ozet(q.num+'~'+(q.ts||0)))) kalan++;
+    if(kalan){ $('#say').textContent='Bu tarayıcıda yeni panele alınmamış '+kalan+' teklif var, o yüzden silinmedi. Dışa Aktar ile indirip yeni panelde Yedek > İçe Aktar ile yükleyin.'; $('#btnExport').hidden=false; return; }
+    db.close(); const ok=await sil('caginofis-teklif'); await sil('firebaseLocalStorageDb'); localStorage.removeItem('salba_k');
+    $('#say').textContent=ok?'Eski kopya bu tarayıcıdan silindi. Teklifleriniz yeni panelde.':'Eski kopya silinemedi. Tarayıcıyı kapatıp bu sayfayı yeniden açın.';
+  }catch(e){ $('#say').textContent='Eski kopyaya bakılamadı: '+(e&&e.message||e); }
 })();
 $('#btnExport').addEventListener('click',async()=>{
-  try{
-    const data=await topla();
-    const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
-    const a=document.createElement('a'); a.href=url; a.download='salba-yedek-'+data.exportDate.slice(0,10)+'.json'; a.click();
-    setTimeout(()=>URL.revokeObjectURL(url),60000);
-    $('#say').textContent=data.quotes.length+' teklif indirildi. Şimdi yeni panelde Yedek > İçe Aktar ile bu dosyayı seçin.';
-  }catch(e){ $('#say').textContent='İndirilemedi: '+(e&&e.message||e); }
+  const data={version:1,exportDate:new Date().toISOString()};
+  for(const ad of ['customers','quotes','settings','prodimg','templates']) data[ad]=await hepsi(db,ad);
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  const a=document.createElement('a'); a.href=url; a.download='salba-yedek-'+data.exportDate.slice(0,10)+'.json'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
 });
 </script>
 </body>
