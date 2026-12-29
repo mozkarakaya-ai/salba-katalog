@@ -42,15 +42,18 @@ const hepsi=(db,ad)=>new Promise((ok,ret)=>{
 });
 const ozet=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,20);
 const sil=ad=>new Promise(ok=>{ const r=indexedDB.deleteDatabase(ad); r.onsuccess=()=>ok(true); r.onerror=()=>ok(false); r.onblocked=()=>{ $('#say').textContent='Eski panel başka bir sekmede açık. O sekmeyi kapatın, eski kopya kendiliğinden silinecek.'; }; });
+// Alınmamış teklif yoksa yeni panele geçer; varsa bu sayfada kalır
+const YENI='https://yonetim.salba.workers.dev/';
 let db=null;
 (async()=>{
   try{
     db=await ac();
-    if(!db){ $('#say').textContent='Teklifleriniz artık yeni panelde. Bu tarayıcıda eski kopya yok.'; return; }
+    if(!db){ location.replace(YENI); return; }
     let kalan=0; for(const q of await hepsi(db,'quotes')) if(!ALINAN.has(await ozet(q.num+'~'+(q.ts||0)))) kalan++;
     if(kalan){ $('#say').textContent='Bu tarayıcıda yeni panele alınmamış '+kalan+' teklif var, o yüzden silinmedi. Dışa Aktar ile indirip yeni panelde Yedek > İçe Aktar ile yükleyin.'; $('#btnExport').hidden=false; return; }
     db.close(); const ok=await sil('caginofis-teklif'); await sil('firebaseLocalStorageDb'); localStorage.removeItem('salba_k');
     $('#say').textContent=ok?'Eski kopya bu tarayıcıdan silindi. Teklifleriniz yeni panelde.':'Eski kopya silinemedi. Tarayıcıyı kapatıp bu sayfayı yeniden açın.';
+    if(ok) setTimeout(()=>location.replace(YENI),2500);
   }catch(e){ $('#say').textContent='Eski kopyaya bakılamadı: '+(e&&e.message||e); }
 })();
 $('#btnExport').addEventListener('click',async()=>{
